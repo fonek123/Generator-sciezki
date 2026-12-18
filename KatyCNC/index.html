@@ -171,6 +171,8 @@ function solve(pts,segs,given,hv=true,aux=[],main=pts.map((_,i)=>i),noGauge=fals
     const pos=pts.map(()=>null),V0=segs.map(vec);
     for(const root of[o,...pts.keys()]){if(pos[root])continue;pos[root]=[...sp[root]];const q=[root];
       while(q.length){const i=q.shift();segs.forEach(([a,b],k)=>{const n=a===i?b:b===i?a:-1;if(n<0||pos[n])return;const g=a===i?1:-1;pos[n]=[pos[i][0]+g*V0[k][0],pos[i][1]+g*V0[k][1]];q.push(n)})}}
+    // przesuń cały szkic do podanych lub przyjętych współrzędnych, zamiast ciągnąć pojedynczy punkt
+    for(const[t,k]of[['x',0],['y',1]]){const c=[...given,...implicit].filter(c=>c.t===t);if(c.length){const d=c.reduce((m,c)=>m+c.val-pos[c.i][k],0)/c.length;pos.forEach(p=>p[k]+=d)}}
     // miękkie dopasowanie do szkicu: rozstrzyga tylko o tym, czego nie podano
     const soft=segs.flatMap(([i,j],k)=>[{t:'dx',i,j,s:1,w:.01,val:V0[k][0]/U},{t:'dy',i,j,s:1,w:.01,val:V0[k][1]/U}]);
     return{v:pos.flatMap(p=>[p[0]/U,p[1]/U]),soft}};

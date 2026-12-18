@@ -1,5 +1,5 @@
 // Działanie offline: pokazuje zapisaną kopię, a w tle pobiera nowszą na następne uruchomienie
-const C='katy-cnc-1735144e',FILES=['./','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'];
+const C='katy-cnc-aa2e67f0',FILES=['./','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('katy-cnc-')&&x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;
