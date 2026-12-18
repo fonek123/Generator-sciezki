@@ -81,6 +81,7 @@ h2{font-size:17px;margin:20px 0 4px}
 <div id="panel">
 <p id="empty">Narysuj palcem linie. Każda kolejna linia dołączy się do konturu. Potem dotknij dwóch linii, żeby podać kąt między nimi.</p>
 <div class="seg"><button id="mill">Frezowanie X, Y</button><button id="turn">Toczenie X⌀, Z</button></div>
+<div id="zs" hidden><div class="seg"><button id="zl">Z+ w lewo ←</button><button id="zr">Z+ w prawo →</button></div></div>
 <label class="chk"><input type="checkbox" id="hv"> Prawie poziome i pionowe linie traktuj jako dokładne</label>
 <div id="lists">
 <h2>Kąty</h2><div id="angs"></div>
@@ -140,7 +141,7 @@ function Basis(n){const B=[];const red=g=>{let a=new Array(n).fill(0);for(const 
   return{add(g){const a=red(g),L=Math.hypot(...a);if(L>1e-5){B.push(a.map(x=>x/L));return true}return false},
     has:g=>Math.hypot(...red(g))<1e-4,get rank(){return B.length}}}
 // pts: [[x,y]] szkic (y w górę); segs: [[i,j]]; given: [{t,i,j,k,val}] (kąty w stopniach)
-function solve(pts,segs,given,hv=true,aux=[],main=pts.map((_,i)=>i),noGauge=false,oy=main[0]??0){
+function solve(pts,segs,given,hv=true,aux=[],main=pts.map((_,i)=>i),noGauge=false,oy=main[0]??0,late='xy'){
   const n=pts.length*2,dist=(a,b)=>Math.hypot(pts[b][0]-pts[a][0],pts[b][1]-pts[a][1])||1;
   const og=main[0]??0,order=[...segs.filter((_,i)=>aux.includes(i)),...segs.filter((_,i)=>!aux.includes(i))],isAux=s=>aux.includes(segs.indexOf(s));
   const lens=given.filter(c=>c.t==='len'),dirs=given.filter(c=>c.t==='dir'),xy=given.filter(c=>c.t==='x'||c.t==='y');
@@ -160,7 +161,7 @@ function solve(pts,segs,given,hv=true,aux=[],main=pts.map((_,i)=>i),noGauge=fals
   else if(!lens.length&&proj.some(c=>c.val)){const z=proj.filter(c=>c.val).map(c=>{const o=c.t==='dx'?0:1;return c.val/Math.max(Math.abs(pts[c.j][o]-pts[c.i][o]),.1*dist(c.i,c.j))});S=z.reduce((a,b)=>a+b)/z.length;hasScale=true}
   else if(!lens.length){const base=xy.map(c=>[c,xy.find(d=>d.t===c.t&&d.i!==c.i)]).find(e=>e[1]),ax=c=>c.t==='x'?0:1;
     let r=0;if(base)r=Math.abs(base[0].val-base[1].val)/(Math.abs(pts[base[0].i][ax(base[0])]-pts[base[1].i][ax(base[0])])||1);
-    else{const c=xy.find(c=>c.i!==og&&c.val);if(c&&implicit.some(m=>m.t!==c.t&&m.t!=='dir'))r=Math.abs(c.val)/dist(og,c.i)}
+    else{const c=xy.find(c=>c.i!==og&&c.val&&late.includes(c.t)&&!xy.some(m=>m.i===og&&m.t===c.t));if(c)r=Math.abs(c.val)/Math.max(Math.abs(pts[c.i][ax(c)]-pts[og][ax(c)]),.1*dist(og,c.i))}
     if(r>0){S=r;hasScale=true}}
   const fd=dirs[0]||implicit.find(c=>c.t==='dir');
   if(fd&&known.length<2)rot=fd.val*RAD-Math.atan2(pts[fd.j][1]-pts[fd.i][1],pts[fd.j][0]-pts[fd.i][0]);
@@ -176,17 +177,20 @@ function solve(pts,segs,given,hv=true,aux=[],main=pts.map((_,i)=>i),noGauge=fals
   const isBad=b=>cons.some(c=>{const d=quant(c,b.v).v-c.val;return c.t==='dir'||c.t==='ang'||c.t==='bet'?Math.abs(wrap(d))>(c.w>1?2e-6:1e-3):Math.abs(d)>.011/U})||(b.err>1e-7&&segs.some(z=>segL(b.v,z)>50*Math.max(segL(v0,z),.02)));
   let best=run(v0,cons,14);
   // przyjęty kierunek nie może blokować wymiarów podanych przez użytkownika
-  if(isBad(best)&&proj.length&&implicit.some(c=>c.t==='dir'))return solve(pts,segs,given,hv,aux,main,true,oy);
+  if(isBad(best)&&proj.length&&implicit.some(c=>c.t==='dir'))return solve(pts,segs,given,hv,aux,main,true,oy,late);
   const mk=()=>{const b=Basis(n);b.spare=cons.filter(c=>!b.add(quant(c,best.v).g));return b};let basis=mk();
   // linie narysowane prawie poziomo/pionowo: przyjmij 0/90°, o ile nie wynika to z danych i nie jest z nimi sprzeczne
   if(hv&&!isBad(best))for(const sg0 of order){const[i,j]=sg0,at=v=>Math.atan2(v[2*j+1]-v[2*i+1],v[2*j]-v[2*i]),d=at(sk),s=Math.round(d/(Math.PI/2))*90;
-    if(Math.abs(wrap(d-s*RAD))>8*RAD||Math.abs(wrap(at(v0)-s*RAD))>16*RAD)continue;
+    if(Math.abs(wrap(d-s*RAD))>Math.max(8*RAD,Math.min(12*RAD,8/dist(i,j)))||Math.abs(wrap(at(v0)-s*RAD))>16*RAD)continue;
     // obok leży linia konstrukcyjna w tym samym kierunku: kąt do niej trzeba podać, a nie zakładać 0°
     const ray=(z,c)=>{const o=z[0]===c?z[1]:z[0];return Math.atan2(pts[o][1]-pts[c][1],pts[o][0]-pts[c][0])};
     if(!isAux(sg0)&&segs.some(z=>isAux(z)&&[i,j].some(c=>z.includes(c)&&Math.abs(wrap(ray(z,c)-ray(sg0,c)))<.28)))continue;
     const c={t:'dir',i,j,val:s},m=norm(c);if(basis.has(quant(m,best.v).g))continue;
     const t=run(best.v,[...cons,m],3);if(t.err>1e-5)continue;
     best=t;cons.push(m);implicit.push(c);basis=mk()}
+  if(!isBad(best))for(const t of late){if(!xy.some(c=>c.t===t)||xy.some(c=>c.t===t&&c.i===og))continue;
+    const c={t,i:og,val:0},m=norm(c);if(basis.has(quant(m,best.v).g))continue;
+    const n=run(best.v,[...cons,m],6);if(n.err>1e-5)continue;best=n;cons.push(m);implicit.push(c);basis=mk()}
   for(let q=implicit.length-1;q>=0;q--){const c=implicit[q];if(c.t==='dir'&&basis.spare.some(m=>m.t==='dir'&&m.i===c.i&&m.j===c.j))implicit.splice(q,1)}
   // ile wartości brakuje do wyznaczenia samego konturu (długość linii konstrukcyjnej jest obojętna)
   const ext=mk(),r0=ext.rank;for(const i of main){ext.add({[2*i]:1});ext.add({[2*i+1]:1})}const need=ext.rank-r0;
@@ -258,7 +262,7 @@ function makeProgram(o){
     if(cen.inner)warn.push('W ostrym narożu wewnętrznym zostanie promień narzędzia.')}
   else if(o.lathe){const up=n=>V.dot(n,[1,-dir])<0?[-n[0],-n[1]]:n;in0=V.add(s0,up(n0),o.lead);out1=V.add(s1,up(n1),o.lead)}
   // w toczeniu narzędzie dochodzi od +Z i od zewnątrz (albo od środka otworu)
-  if(o.lathe&&side&&els.reduce((m,e)=>m+elLen(e)*side*V.dot(V.left(tanAt(e)),[1,-dir]),0)<0)throw Error(`Przy tym kierunku konturu narzędzie wypada po stronie materiału. Zmień korekcję na ${side>0?'prawą':'lewą'} albo odwróć kierunek.`);
+  if(o.lathe&&side&&els.reduce((m,e)=>m+elLen(e)*side*V.dot(V.left(tanAt(e)),[1,-dir]),0)<0)throw Error(`Przy tym kierunku konturu narzędzie wypada po stronie materiału. Zmień korekcję na ${side>0?'G42 (prawa)':'G41 (lewa)'} albo odwróć kierunek.`);
   // tor do programu: kontur (korekcja w sterowniku) albo tor przeliczony; w toczeniu liczony do ostrza pozornego
   const calc=side&&!ctl,sh=calc&&o.lathe?[-o.r,dir*o.r]:[0,0],go=calc?cen.els:els,mv=p=>V.add(p,sh);
   const L=[],c=t=>L.push(o.sin?'; '+t:'('+t+')'),w=t=>L.push(t),
@@ -288,7 +292,7 @@ function makeProgram(o){
 {
 const $=i=>document.getElementById(i),svg=$('svg'),KEY='katy-szkic-v1';
 const demo=()=>({pts:[{id:1,x:50,y:260},{id:2,x:310,y:260},{id:3,x:310,y:175},{id:4,x:210,y:115}],segs:[[1,2],[2,3],[3,4]],vals:{'len:1:2':'80','len:2:3':'25','ang:3:2:4':'120','dx:3:4':'30'},demo:true,next:5});
-let S=demo(),hist=[],disp={},res=null,axis=null,con=false,stroke=null,last='',sel=[],selPt=null,pk='',tap=null,fil={},radErr=[],view='draw',T0=null,base={},T0b=null,axisB=null,lastSet=[],zoom={k:1,x:0,y:0},touch=new Map,pinch=null;
+let S=demo(),hist=[],disp={},res=null,axis=null,flip=false,con=false,stroke=null,last='',sel=[],selPt=null,pk='',tap=null,fil={},radErr=[],view='draw',T0=null,base={},T0b=null,axisB=null,lastSet=[],zoom={k:1,x:0,y:0},touch=new Map,pinch=null;
 const isCon=s=>(S.con||[]).includes(s.join(':')),ix=id=>S.pts.findIndex(p=>p.id===id);
 const contour=()=>{const c=S.segs.filter(s=>!isCon(s));return[...new Set((c.length?c:S.segs).flat())]};
 const nm=id=>{const c=contour(),i=c.indexOf(id);return i<0?'P'+(S.pts.filter(p=>!c.includes(p.id)).findIndex(p=>p.id===id)+1):String.fromCharCode(65+i%26)+(i>25?Math.floor(i/26):'')},name=i=>nm(S.pts[i].id);
@@ -317,7 +321,7 @@ const bets=()=>[...new Set([...Object.keys(S.vals).filter(k=>S.vals[k].trim()),.
 const toQ=k=>{const[t,...r]=k.split(':'),[i,j,m,l]=r.map(Number).map(ix);return{t,i,j,k:m,l}};
 const keys=()=>[...bets(),...angles().map(a=>'ang:'+a.join(':')),...S.segs.flatMap(s=>['len:'+s.join(':'),'dir:'+s.join(':'),'dx:'+s.join(':'),'dy:'+s.join(':')]),...S.pts.flatMap(p=>['x:'+p.id,'y:'+p.id])];
 // toczenie: oś pozioma to Z, pionowa to X podawany jako średnica
-const dia=k=>S.lathe&&k[0]==='y'?2:1,ask=k=>{const r=res.ask(toQ(k));return{...r,v:r.v*dia(k)}},ax=t=>S.lathe?(t==='x'?'Z':'X'):t.toUpperCase();
+const dia=k=>S.lathe&&k[0]==='y'?2:1,ask=k=>{const r=res.ask(toQ(k));return{...r,v:k.startsWith('dir')&&flip?((180-r.v)%360+360)%360:r.v*dia(k)}},ax=t=>S.lathe?(t==='x'?'Z':'X'):t.toUpperCase();
 const invalid=k=>{const v=num(S.vals[k]),t=k.split(':')[0];return isNaN(v)||(S.lathe&&t==='y'&&v<0)||(t==='len'&&v<=0)||(t[0]==='d'&&t!=='dir'&&v<0)||(t==='ang'&&(v<0||v>360))||(t==='bet'&&(v<0||v>180))};
 
 // Punkt, od którego pójdzie następna linia
@@ -330,24 +334,30 @@ function radii(){fil={};radErr=[];if(!res||res.bad||res.missing)return;
   for(const p of S.pts){const id=p.id,R=rOf(id);if(!R||!canR(id))continue;const[a,b]=armsOf(id),f=fillet(...[id,a,b].map(i=>res.xy[ix(i)]),R);if(f)fil[id]={...f,a,b}}
   for(const s of S.segs){if(isCon(s))continue;const L=V.len(V.sub(res.xy[ix(s[1])],res.xy[ix(s[0])])),t=s.map(i=>fil[i]?.t||0);
     if(t[0]+t[1]>L+1e-6)s.forEach((i,k)=>{if(fil[i]&&!radErr.some(e=>e.id===i))radErr.push({id:i,max:Math.max(0,(L-Math.min(t[1-k],L/2))*fil[i].k)})})}}
-function compute(){
+// Z rośnie w prawo albo w lewo: decydują podane Z, potem wybór użytkownika, a na końcu zasada, że kontur idzie od Z0 w minus
+function zLeft(){if(!S.lathe)return false;const C=contour();if(!C.length)return false;
+  const X=id=>S.pts[ix(id)].x,G=C.filter(i=>(S.vals['x:'+i]??'').trim()&&!invalid('x:'+i)).map(i=>[X(i),num(S.vals['x:'+i])]),
+    cor=L=>{let m=0;L.forEach((a,i)=>L.slice(i+1).forEach(b=>m+=(a[0]-b[0])*(a[1]-b[1])));return m},A=[X(C[0]),0],noA=!(S.vals['x:'+C[0]]??'').trim();
+  let m=cor(G);if(m)return m<0;if(S.zdir)return S.zdir==='l';if(noA&&G.length){m=cor([A,...G]);if(m)return m<0}
+  const a=G[0]||A,rest=C.reduce((t,i)=>t+X(i),0)/C.length-a[0];return Math.abs(rest)<1?false:a[1]<0?rest<0:rest>0}
+function compute(){flip=zLeft();const sx=flip?-1:1;
   const K=keys();for(const k in S.vals)if(!K.includes(k)&&!(k.startsWith('rad:')&&canR(+k.slice(4))))delete S.vals[k];
   const RK=Object.keys(S.vals).filter(k=>k.startsWith('rad:')&&S.vals[k].trim()),badR=RK.filter(k=>!(num(S.vals[k])>=0));
   const set=K.filter(k=>(S.vals[k]??'').trim()!==''),wrong=[...set.filter(invalid),...badR];
   res=null;
-  if(S.segs.length){const given=set.filter(k=>!invalid(k)).map(k=>({...toQ(k),val:num(S.vals[k])/dia(k)}));
+  if(S.segs.length){const given=set.filter(k=>!invalid(k)).map(k=>({...toQ(k),val:k.startsWith('dir')&&flip?180-num(S.vals[k]):num(S.vals[k])/dia(k)}));
     const main=contour().map(ix),low=f=>main.reduce((m,i)=>f(i)<f(m)-1e-6?i:m,main[0]);let oy=S.lathe?low(i=>-S.pts[i].y):main[0];
-    const go=()=>solve(S.pts.map(p=>[p.x,-p.y]),S.segs.map(s=>s.map(ix)),given,!S.free,S.segs.flatMap((s,i)=>isCon(s)?[i]:[]),main,false,oy);
+    const go=()=>solve(S.pts.map(p=>[p.x*sx,-p.y]),S.segs.map(s=>s.map(ix)),given,!S.free,S.segs.flatMap((s,i)=>isCon(s)?[i]:[]),main,false,oy,S.lathe?'x':'xy');
     res=go();for(let k=0;S.lathe&&k<4&&!res.bad&&res.implicit.some(c=>c.t==='y');k++){const n=low(i=>res.xy[i][1]);if(n===oy)break;oy=n;res=go()}
     res.neg=S.lathe&&!res.bad?main.filter(i=>{const r=res.ask({t:'y',i});return r.ok&&!r.none&&r.v<-1e-4}):[];res.given=given.length}
   radii();
   // rysunek po obliczeniu dopasowany do planszy
   const W=svg.clientWidth||360,H=svg.clientHeight||300;disp={};axis=null;T0=null;
-  const use=res&&res.given&&!res.bad,src=use?res.xy.map(p=>[p[0],-p[1]]):S.pts.map(p=>[p.x,p.y]);
+  const use=res&&res.given&&!res.bad,src=use?res.xy.map(p=>[p[0]*sx,-p[1]]):S.pts.map(p=>[p.x,p.y]);
   if(src.length){const xs=src.map(p=>p[0]),ys=src.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
     const out=x0<10||y0<58||x1>W-10||y1>H-10,fit=use||out,z=fit?Math.min((W-110)/(x1-x0||1),(H-170)/(y1-y0||1)):1;
     if(use&&S.lathe&&contour().some(i=>{const r=res.ask({t:'y',i:ix(i)});return r.ok&&!r.none}))axis=H/2-(y0+y1)/2*z+14;
-    if(use&&fit)T0=q=>[W/2+(q[0]-(x0+x1)/2)*z,H/2+(-q[1]-(y0+y1)/2)*z+14];
+    if(use&&fit)T0=q=>[W/2+(q[0]*sx-(x0+x1)/2)*z,H/2+(-q[1]-(y0+y1)/2)*z+14];
     S.pts.forEach((p,i)=>disp[p.id]=fit?[W/2+(src[i][0]-(x0+x1)/2)*z,H/2+(src[i][1]-(y0+y1)/2)*z+14]:src[i])}
   K.forEach(k=>{document.querySelectorAll(`[data-k="${k}"]`).forEach(f=>{const inp=f.querySelector('input'),s=set.includes(k),r=ask(k),under=S.lathe&&k[0]==='y'&&r.v<-1e-4;
     f.classList.toggle('set',s);f.classList.toggle('ok',!s&&r.ok&&!r.none&&!res.bad);
@@ -355,6 +365,7 @@ function compute(){
     inp.placeholder=res.bad?'':r.none||(under&&!r.ok)?'?':(r.ok?'':'≈ ')+fmt(r.v,r.ok?3:/^(ang|dir|bet)/.test(k)?0:1);
     if(inp!==document.activeElement)inp.value=S.vals[k]??''})});
   document.querySelectorAll('[data-k^="rad:"]').forEach(f=>{const k=f.dataset.k,i=f.querySelector('input');f.classList.toggle('set',RK.includes(k));f.classList.toggle('err',badR.includes(k)||radErr.some(e=>'rad:'+e.id===k));if(i!==document.activeElement)i.value=S.vals[k]??''});
+  $('zs').hidden=!S.lathe;$('zr').setAttribute('aria-pressed',!flip);$('zl').setAttribute('aria-pressed',flip);
   const st=$('status');st.className='';st.hidden=!res;
   if(res){const im=res.implicit,a=[];
     if(!S.lathe&&im.some(c=>c.t==='x')&&im.some(c=>c.t==='y'))a.push(`${nm(contour()[0])} = (0; 0)`);else im.filter(c=>c.t!=='dir').forEach(c=>a.push(`${ax(c.t)} punktu ${name(c.i)} = 0`));
@@ -391,7 +402,7 @@ function draw(set=lastSet){
     if(nx*(mx-C[0])+ny*(my-C[1])<0){nx=-nx;ny=-ny}
     const on=sel.some(z=>z.join()===s.join());if(p1!==p||q1!==q)h+=`<path d="M${p}L${q}" stroke="var(--mute)" stroke-dasharray="2 4"/>`;h+=`<path d="M${p1}L${q1}" stroke="var(--${on?'acc':isCon(s)?'mute':'ink'})" stroke-width="${on?(isCon(s)?4:6):isCon(s)?1.8:2.5}"${isCon(s)?' stroke-dasharray="12 5 2 5"':''} stroke-linecap="round"/>`;lab('len:'+s.join(':'),mx+nx*(14+12*Math.abs(nx)),my+ny*16)}
   if(T0)for(const id in fil){const f=fil[id],[a,b,c]=[f.t1,f.t2,f.c].map(T0),R=V.len(V.sub(a,c)),o=V.unit(V.sub(c,disp[id]));
-    h+=`<path d="M${a}A${R} ${R} 0 0 ${f.ccw?0:1} ${b}" fill="none" stroke="var(--${selPt===+id?'acc':'ink'})" stroke-width="${selPt===+id?5:2.5}"/>`;
+    h+=`<path d="M${a}A${R} ${R} 0 0 ${f.ccw!==flip?0:1} ${b}" fill="none" stroke="var(--${selPt===+id?'acc':'ink'})" stroke-width="${selPt===+id?5:2.5}"/>`;
     const l=V.len(V.sub(c,disp[id]))-R+14;L.push({s:1,c:'u',d:1,x:disp[id][0]+o[0]*l,y:disp[id][1]+o[1]*l,t:'R'+fmt(f.r)})}
   S.pts.forEach((p,i)=>{const d=disp[p.id];let ux=0,uy=0;S.segs.filter(s=>s.includes(p.id)).forEach(s=>{const o=disp[s[0]===p.id?s[1]:s[0]],l=Math.hypot(o[0]-d[0],o[1]-d[1])||1;ux-=(o[0]-d[0])/l;uy-=(o[1]-d[1])/l});
     let l=Math.hypot(ux,uy);if(l<.15){ux=0;uy=-1;l=1}
@@ -474,7 +485,7 @@ const FLIP={G41:'G42',G42:'G41',L:'P',P:'L'};
 const ends=()=>[['','Automatycznie'],...contour().map(i=>[String(i),'Punkt '+nm(i)])];
 const PF=()=>[['from','Początek konturu',ends()],['to','Koniec konturu',ends()],...(S.lathe?[['sys','Sterowanie',[['iso','Fanuc / Haas'],['sin','Sinumerik']]],['comp','Korekcja promienia',COMP],['inside','Rodzaj toczenia',[['','Zewnętrzne'],['1','Wewnętrzne']]],['dir','Obroty',[['M3','M3'],['M4','M4']]],['re','Promień płytki, mm'],['T','Numer narzędzia'],['S','Obroty S, obr/min'],['Fr','Posuw F, mm/obr'],['safeX','Bezpieczna średnica X'],['safeZ','Bezpieczne Z'],['lead','Dojazd, mm']]
   :[['sys','Sterowanie',[['iso','Fanuc / Haas'],['sin','Sinumerik']]],['comp','Korekcja promienia',COMP],['D','Średnica freza, mm'],['T','Numer narzędzia'],['S','Obroty S, obr/min'],['dir','Obroty',[['M3','M3'],['M4','M4']]],['F','Posuw F, mm/min'],['Fz','Posuw w głąb, mm/min'],['depth','Głębokość, mm'],['ap','Na przejście, mm'],['safe','Bezpieczne Z'],['lead','Dojazd, mm']])];
-const COMP=[['','Bez korekcji'],['G41','G41 lewa (sterownik)'],['G42','G42 prawa (sterownik)'],['L','Lewa, przeliczony tor'],['P','Prawa, przeliczony tor']],DEF={sys:'iso',comp:'',inside:'',dir:'M3',T:'1',safe:'5',safeZ:'5',lead:'2'};
+const COMP=[['','Bez korekcji'],['G41','G41 lewa (sterownik)'],['G42','G42 prawa (sterownik)'],['L','Jak G41, przeliczony'],['P','Jak G42, przeliczony']],DEF={sys:'iso',comp:'',inside:'',dir:'M3',T:'1',safe:'5',safeZ:'5',lead:'2'};
 const pv=k=>k==='from'||k==='to'?(contour().includes(S[k])?String(S[k]):''):S.prog?.[k]??DEF[k]??'';
 function form(){$('pf').innerHTML=PF().map(([k,l,o])=>`<label for="p-${k}"><span>${l}</span>${o?`<select id="p-${k}">${o.map(([v,t])=>`<option value="${v}"${pv(k)===v?' selected':''}>${t}</option>`).join('')}</select>`:`<input id="p-${k}" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="${k==='ap'?'całość':OPT.includes(k)?'opcjonalnie':'wpisz'}">`}</label>`).join('')+`<label class="chk" id="altL"><input type="checkbox" id="p-alt"${pv('alt')?' checked':''}> Idź drugą stroną konturu</label>`;
   PF().forEach(([k,,o])=>{if(!o)$('p-'+k).value=pv(k)})}
@@ -495,8 +506,8 @@ function program(){code='';const msg=$('pm'),box=$('code'),pic=$('pv');let err='
   $('altL').hidden=!hasAlt;$('rv').disabled=!out;$('way').textContent=out?way:'';
   msg.hidden=!err&&!out?.warn.length;msg.className=err?'bad':'';msg.textContent=err||out.warn.join(' ');
   box.textContent=code;box.hidden=$('ps').hidden=$('pc').hidden=$('pn').hidden=!code;pic.style.display=code?'block':'none';
-  if(out){const W=pic.clientWidth||360,H=pic.clientHeight||240,all=[...out.els,...out.center].flatMap(e=>[0,.25,.5,.75,1].map(t=>at(e,t))).concat([out.in0,out.out1],E.flat().map(i=>res.xy[ix(i)])),xs=all.map(p=>p[0]),ys=all.map(p=>p[1]),a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys),r=(S.lathe?num(pv('re')):num(pv('D'))/2)||0,z=Math.min((W-60)/(b-a+2*r||1),(H-70)/(d-c+2*r||1)),
-      M=p=>[W/2+(p[0]-(a+b)/2)*z,H/2-(p[1]-(c+d)/2)*z],D=es=>es.map((e,i)=>(i?'':'M'+M(e.a))+(e.c?`A${e.r*z} ${e.r*z} 0 0 ${e.ccw?0:1} ${M(e.b)}`:'L'+M(e.b))).join(''),S0=M(out.in0),arrows=out.center.filter(e=>!e.c&&elLen(e)*z>34).map(e=>{const u=tanAt(e);return`<path d="M7 0L-5 -6V6Z" transform="translate(${M(at(e,.5))}) rotate(${Math.atan2(-u[1],u[0])*180/Math.PI})" fill="var(--acc)"/>`}).join('');
+  if(out){const W=pic.clientWidth||360,H=pic.clientHeight||240,all=[...out.els,...out.center].flatMap(e=>[0,.25,.5,.75,1].map(t=>at(e,t))).concat([out.in0,out.out1],E.flat().map(i=>res.xy[ix(i)])),sx=flip?-1:1,xs=all.map(p=>p[0]*sx),ys=all.map(p=>p[1]),a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys),r=(S.lathe?num(pv('re')):num(pv('D'))/2)||0,z=Math.min((W-60)/(b-a+2*r||1),(H-70)/(d-c+2*r||1)),
+      M=p=>[W/2+(p[0]*sx-(a+b)/2)*z,H/2-(p[1]-(c+d)/2)*z],D=es=>es.map((e,i)=>(i?'':'M'+M(e.a))+(e.c?`A${e.r*z} ${e.r*z} 0 0 ${e.ccw!==flip?0:1} ${M(e.b)}`:'L'+M(e.b))).join(''),S0=M(out.in0),arrows=out.center.filter(e=>!e.c&&elLen(e)*z>34).map(e=>{const u=tanAt(e);return`<path d="M7 0L-5 -6V6Z" transform="translate(${M(at(e,.5))}) rotate(${Math.atan2(-u[1],u[0]*sx)*180/Math.PI})" fill="var(--acc)"/>`}).join('');
     pic.setAttribute('viewBox',`0 0 ${W} ${H}`);
     pic.innerHTML=E.map(s=>`<path d="M${M(res.xy[ix(s[0])])}L${M(res.xy[ix(s[1])])}" stroke="var(--mute)" stroke-opacity=".6" stroke-dasharray="2 4"/>`).join('')+`<path d="${D(out.els)}" fill="none" stroke="var(--ink)" stroke-width="2.5"/>`+(out.side?`<path d="${D(out.center)}" fill="none" stroke="var(--acc)" stroke-width="${Math.max(1,2*r*z)}" stroke-opacity=".16" stroke-linejoin="round"/>`:'')+`<path d="M${S0}L${M(out.start)}${D(out.center).replace(/^M[^LA]*/,'')}L${M(out.out1)}" fill="none" stroke="var(--acc)" stroke-width="1.6" stroke-dasharray="7 4"/><circle cx="${S0[0]}" cy="${S0[1]}" r="${Math.max(3,r*z)}" fill="var(--acc)" fill-opacity=".3" stroke="var(--acc)"/>`+arrows+(ends2[0]===ends2[1]?[[out.els[0].a,'Start i koniec']]:[[out.els[0].a,'Start '+nm(ends2[0])],[out.els.at(-1).b,'Koniec '+nm(ends2[1])]]).map(([q,t])=>{const[x,y]=M(q);return`<circle cx="${x}" cy="${y}" r="4" fill="var(--ink)"/><text x="${Math.max(38,Math.min(W-38,x))}" y="${y>H-30?y-16:y+18}">${t}</text>`}).join('')}
 }
@@ -512,7 +523,8 @@ $('ps').onclick=async()=>{const F=new File([code.replace(/\n/g,'\r\n')+'\r\n'],p
   if(navigator.canShare?.({files:[F]}))try{await navigator.share({files:[F]});return}catch(e){if(e.name==='AbortError')return}
   const a=document.createElement('a');a.href=URL.createObjectURL(F);a.download=F.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9e3)};
 $('pc').onclick=e=>put(e.currentTarget,code);
-for(const[id,v]of[['mill',false],['turn',true]])$(id).onclick=()=>{if(!!S.lathe!==v){push();S.lathe=v;all()}};
+for(const[id,v]of[['mill',false],['turn',true]])$(id).onclick=()=>{if(!!S.lathe!==v){push();S.lathe=v;S.zdir=null;all()}};
+for(const[id,v]of[['zl','l'],['zr','r']])$(id).onclick=()=>{push();S.zdir=v;compute()};
 $('hv').onchange=e=>{push();S.free=!e.target.checked;compute()};
 // Rysowanie
 const pos=e=>{const r=svg.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
